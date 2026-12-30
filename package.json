@@ -1,0 +1,122 @@
+{
+  "name": "md-viewer",
+  "version": "2.0.2",
+  "author": "Suimoin",
+  "description": "极简风格 Markdown / PDF / 图片查看器",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win portable",
+    "build:store": "electron-builder --win appx"
+  },
+  "build": {
+    "appId": "com.minimal.mdviewer",
+    "productName": "Minimal MD Viewer",
+    "directories": {
+      "output": "releases/v${version}",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "i18n.js",
+      "index.html",
+      "icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": "md",
+        "name": "Markdown Document",
+        "role": "Viewer"
+      },
+      {
+        "ext": "markdown",
+        "name": "Markdown Document",
+        "role": "Viewer"
+      },
+      {
+        "ext": "mdown",
+        "name": "Markdown Document",
+        "role": "Viewer"
+      },
+      {
+        "ext": "mkd",
+        "name": "Markdown Document",
+        "role": "Viewer"
+      },
+      {
+        "ext": "pdf",
+        "name": "PDF Document",
+        "role": "Viewer"
+      },
+      {
+        "ext": "png",
+        "name": "PNG Image",
+        "role": "Viewer"
+      },
+      {
+        "ext": "jpg",
+        "name": "JPEG Image",
+        "role": "Viewer"
+      },
+      {
+        "ext": "jpeg",
+        "name": "JPEG Image",
+        "role": "Viewer"
+      },
+      {
+        "ext": "webp",
+        "name": "WebP Image",
+        "role": "Viewer"
+      },
+      {
+        "ext": "gif",
+        "name": "GIF Image",
+        "role": "Viewer"
+      }
+    ],
+    "win": {
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "icon.ico"
+    },
+    "portable": {
+      "artifactName": "MD-Viewer.exe"
+    },
+    "appx": {
+      "applicationId": "MinimalMDViewer",
+      "identityName": "Suimoin.MinimalMDViewer",
+      "publisher": "CN=E870586B-DE4E-41BC-9679-7A8535E70D81",
+      "publisherDisplayName": "Suimoin",
+      "displayName": "Minimal MD Viewer",
+      "backgroundColor": "#1c1c1a",
+      "languages": [
+        "en-US",
+        "zh-CN",
+        "hi-IN",
+        "es-ES",
+        "fr-FR",
+        "ar-SA",
+        "bn-BD",
+        "pt-BR",
+        "ru-RU",
+        "ur-PK",
+        "id-ID",
+        "de-DE",
+        "ja-JP",
+        "ko-KR",
+        "vi-VN"
+      ],
+      "artifactName": "Minimal-MD-Viewer-${version}.appx"
+    }
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  }
+}

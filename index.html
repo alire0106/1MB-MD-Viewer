@@ -1,0 +1,2208 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch {}
+  </script>
+  <title>1MB MD Viewer</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+
+      &:has(> head > meta[name="color-scheme"][content="dark"]) {
+        color-scheme: dark;
+      }
+      &:has(> head > meta[name="color-scheme"][content="light"]) {
+        color-scheme: light;
+      }
+
+      --bg: light-dark(#fafaf8, #141413);
+      --bg-elevated: light-dark(#f3f3ef, #1d1d1b);
+      --bg-code: light-dark(#f2f2ee, #1c1c1a);
+      --bg-bar: light-dark(rgba(250, 250, 248, 0.86), rgba(20, 20, 19, 0.86));
+      --ink: light-dark(#1c1c1a, #e6e5e0);
+      --ink-secondary: light-dark(#595853, #a09f98);
+      --ink-muted: light-dark(#76756f, #7d7c76);
+      --border: light-dark(#e6e5e0, #2b2b28);
+      --border-strong: light-dark(#d4d3cc, #3d3d38);
+      --accent: light-dark(#1c1c1a, #e6e5e0);
+      --link: light-dark(#2a5bd7, #7aa2f7);
+      --quote-bar: light-dark(#cfcec7, #42423d);
+      --selection-bg: light-dark(#e3e7f7, #2b3550);
+
+      --scrollbar-thumb: light-dark(#8b8a83, #7a7972);
+      --scrollbar-track: light-dark(#fafaf8, #141413);
+
+      --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+        "Microsoft YaHei", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Code", "JetBrains Mono",
+        Menlo, Consolas, monospace;
+
+      --measure: 720px;
+      --bar-height: 52px;
+      --radius: 8px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 16px;
+      line-height: 1.75;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      scroll-behavior: smooth;
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+      scrollbar-width: thin;
+    }
+
+    @supports not (scrollbar-color: auto) {
+      html, .toc-panel, pre {
+        scrollbar-width: auto;
+      }
+      html::-webkit-scrollbar,
+      .toc-panel::-webkit-scrollbar,
+      pre::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+      }
+      html::-webkit-scrollbar-thumb,
+      .toc-panel::-webkit-scrollbar-thumb,
+      pre::-webkit-scrollbar-thumb {
+        background: var(--scrollbar-thumb);
+        border-radius: 999px;
+      }
+      html::-webkit-scrollbar-track,
+      .toc-panel::-webkit-scrollbar-track,
+      pre::-webkit-scrollbar-track {
+        background: var(--scrollbar-track);
+      }
+    }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    ::selection {
+      background: var(--selection-bg);
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* Reading progress hairline */
+    .progress-bar {
+      position: fixed;
+      top: 0;
+      inset-inline-start: 0;
+      height: 2px;
+      width: 0%;
+      background: var(--ink-muted);
+      z-index: 40;
+      pointer-events: none;
+      transition: width 80ms linear;
+    }
+
+    /* Minimalist top bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      height: var(--bar-height);
+      background: var(--bg-bar);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 clamp(16px, 4vw, 32px);
+      gap: 12px;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .doc-title {
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      letter-spacing: 0.01em;
+    }
+
+    .doc-meta {
+      font-size: 0.75rem;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .icon-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-secondary);
+      font: inherit;
+      font-size: 0.8125rem;
+      line-height: 1;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+
+    .icon-btn:hover {
+      background: var(--bg-elevated);
+      color: var(--ink);
+    }
+
+    .icon-btn:focus-visible {
+      outline: 2px solid var(--link);
+      outline-offset: 2px;
+    }
+
+    .icon-btn[aria-expanded="true"] {
+      background: var(--bg-elevated);
+      color: var(--ink);
+      border-color: var(--border);
+    }
+
+    .icon-btn[hidden] {
+      display: none;
+    }
+
+    .icon-btn svg {
+      width: 15px;
+      height: 15px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex-shrink: 0;
+    }
+
+    /* Export / Print popover menu */
+    .popover-menu {
+      margin: 0;
+      inset: auto;
+      top: calc(var(--bar-height) + 6px);
+      inset-inline-end: clamp(16px, 4vw, 32px);
+      min-width: 210px;
+      padding: 6px;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      background: var(--bg);
+      color: var(--ink);
+      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.12);
+    }
+
+    .menu-item {
+      width: 100%;
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--ink);
+      font: inherit;
+      font-size: 0.84rem;
+      padding: 8px 10px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      cursor: pointer;
+      text-align: start;
+      transition: background-color 120ms ease;
+    }
+
+    .menu-item:hover {
+      background: var(--bg-elevated);
+    }
+
+    .menu-item-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .menu-item svg {
+      width: 15px;
+      height: 15px;
+      stroke: var(--ink-secondary);
+      fill: none;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex-shrink: 0;
+    }
+
+    .menu-shortcut {
+      font-size: 0.72rem;
+      color: var(--ink-muted);
+      font-family: var(--font-mono);
+    }
+
+    .menu-item[hidden] {
+      display: none;
+    }
+
+    .popover-menu:has(#exportPdfBtn[hidden]):has(#exportImgBtn[hidden]) .menu-sep {
+      display: none;
+    }
+
+    .menu-sep {
+      height: 1px;
+      background: var(--border);
+      margin: 4px 6px;
+    }
+
+    /* Theme toggle icon visibility derived strictly from color-scheme state */
+    .theme-opt-light { display: none; }
+    .theme-opt-dark { display: inline-flex; }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-opt-light {
+        display: inline-flex;
+      }
+      :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-opt-dark {
+        display: none;
+      }
+    }
+
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-opt-light {
+      display: inline-flex;
+    }
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-opt-dark {
+      display: none;
+    }
+
+    /* Main reading canvas */
+    .stage {
+      flex: 1;
+      width: 100%;
+      max-width: calc(var(--measure) + 64px);
+      margin: 0 auto;
+      padding: clamp(32px, 6vh, 64px) clamp(20px, 4vw, 32px) 96px;
+    }
+
+    /* Empty state */
+    .empty-state {
+      min-height: calc(100dvh - var(--bar-height) - 160px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 20px;
+    }
+
+    .empty-state[hidden] {
+      display: none;
+    }
+
+    .empty-mark {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      display: grid;
+      place-items: center;
+      color: var(--ink-muted);
+    }
+
+    .empty-heading {
+      margin: 0;
+      font-size: 1.125rem;
+      font-weight: 500;
+      color: var(--ink);
+      letter-spacing: -0.01em;
+    }
+
+    .empty-sub {
+      margin: -10px 0 0;
+      font-size: 0.875rem;
+      color: var(--ink-muted);
+      max-width: 38ch;
+    }
+
+    .empty-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 4px;
+    }
+
+    .btn-primary, .btn-ghost {
+      appearance: none;
+      font: inherit;
+      font-size: 0.875rem;
+      padding: 8px 16px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: opacity 140ms ease, background-color 140ms ease, border-color 140ms ease;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: var(--bg);
+      border: 1px solid var(--accent);
+      font-weight: 500;
+    }
+
+    .btn-primary:hover {
+      opacity: 0.88;
+    }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--ink-secondary);
+      border: 1px solid var(--border-strong);
+    }
+
+    .btn-ghost:hover {
+      background: var(--bg-elevated);
+      color: var(--ink);
+    }
+
+    .btn-ghost:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+
+    /* Native modal dialogs */
+    dialog:modal {
+      overscroll-behavior: contain;
+    }
+
+    dialog::backdrop {
+      overflow: hidden;
+      overscroll-behavior: contain;
+      background: rgba(0, 0, 0, 0.35);
+      backdrop-filter: blur(2px);
+    }
+
+    dialog.modal-dialog {
+      width: min(520px, calc(100vw - 32px));
+      padding: 22px 24px;
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      background: var(--bg);
+      color: var(--ink);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.18);
+    }
+
+    dialog.settings-dialog {
+      width: min(440px, calc(100vw - 32px));
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+
+    .modal-title {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 600;
+    }
+
+    .modal-dialog textarea {
+      width: 100%;
+      min-height: 220px;
+      resize: vertical;
+      padding: 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      line-height: 1.6;
+    }
+
+    .modal-dialog textarea:focus,
+    .settings-select:focus {
+      outline: 2px solid var(--link);
+      outline-offset: 1px;
+    }
+
+    .modal-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 18px;
+    }
+
+    /* Settings rows */
+    .settings-list {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .settings-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .settings-row[hidden] {
+      display: none;
+    }
+
+    .settings-label {
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    .settings-desc {
+      font-size: 0.78rem;
+      color: var(--ink-muted);
+      margin: 0;
+    }
+
+    .settings-select {
+      width: 100%;
+      font: inherit;
+      font-size: 0.875rem;
+      padding: 8px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--ink);
+      cursor: pointer;
+    }
+
+    .settings-action-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 2px;
+    }
+
+    .settings-status {
+      font-size: 0.78rem;
+      color: var(--ink-muted);
+    }
+
+    /* Subtle toast */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(8px);
+      background: var(--accent);
+      color: var(--bg);
+      font-size: 0.82rem;
+      padding: 8px 16px;
+      border-radius: 999px;
+      z-index: 60;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms ease, transform 180ms ease;
+    }
+
+    .toast.visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* TOC side drawer */
+    .toc-panel {
+      position: fixed;
+      top: calc(var(--bar-height) + 12px);
+      inset-inline-end: clamp(12px, 3vw, 24px);
+      width: min(260px, calc(100vw - 24px));
+      max-height: calc(100dvh - var(--bar-height) - 32px);
+      overflow-y: auto;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 12px;
+      z-index: 35;
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08);
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+      scrollbar-width: thin;
+    }
+
+    .toc-panel[hidden] {
+      display: none;
+    }
+
+    .toc-label {
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+      padding: 0 8px 8px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 8px;
+    }
+
+    .toc-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .toc-link {
+      display: block;
+      padding: 4px 8px;
+      border-radius: 5px;
+      font-size: 0.8125rem;
+      line-height: 1.45;
+      color: var(--ink-secondary);
+      text-decoration: none;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+
+    .toc-link:hover {
+      background: var(--bg-elevated);
+      color: var(--ink);
+    }
+
+    .toc-link[data-level="2"] { padding-inline-start: 16px; }
+    .toc-link[data-level="3"] { padding-inline-start: 26px; font-size: 0.78rem; }
+    .toc-link[data-level="4"],
+    .toc-link[data-level="5"],
+    .toc-link[data-level="6"] { padding-inline-start: 36px; font-size: 0.75rem; }
+
+    /* Drop overlay */
+    .drop-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: var(--bg-bar);
+      backdrop-filter: blur(6px);
+      display: grid;
+      place-items: center;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 140ms ease;
+    }
+
+    .drop-overlay.active {
+      opacity: 1;
+    }
+
+    .drop-box {
+      padding: 28px 40px;
+      border: 1.5px dashed var(--border-strong);
+      border-radius: 12px;
+      font-size: 0.95rem;
+      color: var(--ink);
+      background: var(--bg);
+    }
+
+    /* Markdown typography */
+    .markdown-body {
+      font-size: 1rem;
+      line-height: 1.8;
+      color: var(--ink);
+      word-wrap: break-word;
+    }
+
+    .markdown-body > :first-child {
+      margin-top: 0;
+    }
+
+    .markdown-body h1,
+    .markdown-body h2,
+    .markdown-body h3,
+    .markdown-body h4,
+    .markdown-body h5,
+    .markdown-body h6 {
+      color: var(--ink);
+      font-weight: 600;
+      line-height: 1.35;
+      letter-spacing: -0.015em;
+      margin: 1.8em 0 0.65em;
+      scroll-margin-top: calc(var(--bar-height) + 20px);
+    }
+
+    .markdown-body h1 {
+      font-size: 1.875rem;
+      padding-bottom: 0.4em;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .markdown-body h2 {
+      font-size: 1.4rem;
+      padding-bottom: 0.3em;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .markdown-body h3 { font-size: 1.15rem; }
+    .markdown-body h4 { font-size: 1rem; }
+    .markdown-body h5 { font-size: 0.9rem; color: var(--ink-secondary); }
+    .markdown-body h6 { font-size: 0.85rem; color: var(--ink-muted); }
+
+    .markdown-body p {
+      margin: 0 0 1.15em;
+    }
+
+    .markdown-body a {
+      color: var(--link);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      text-decoration-thickness: 1px;
+    }
+
+    .markdown-body a:hover {
+      text-decoration-thickness: 2px;
+    }
+
+    .markdown-body strong {
+      font-weight: 600;
+    }
+
+    .markdown-body del {
+      color: var(--ink-muted);
+    }
+
+    .markdown-body hr {
+      border: 0;
+      border-top: 1px solid var(--border);
+      margin: 2.2em 0;
+    }
+
+    .markdown-body blockquote {
+      margin: 1.3em 0;
+      padding: 0.15em 0 0.15em 1.1em;
+      border-inline-start: 3px solid var(--quote-bar);
+      color: var(--ink-secondary);
+    }
+
+    .markdown-body blockquote > :last-child {
+      margin-bottom: 0;
+    }
+
+    .markdown-body ul,
+    .markdown-body ol {
+      margin: 0 0 1.15em;
+      padding-inline-start: 1.6em;
+    }
+
+    .markdown-body li {
+      margin: 0.3em 0;
+    }
+
+    .markdown-body li > ul,
+    .markdown-body li > ol {
+      margin: 0.3em 0 0.3em;
+    }
+
+    .markdown-body li.task-item {
+      list-style: none;
+      margin-inline-start: -1.4em;
+      display: flex;
+      align-items: baseline;
+      gap: 0.55em;
+    }
+
+    .markdown-body li.task-item input[type="checkbox"] {
+      accent-color: var(--ink);
+      transform: translateY(1px);
+      pointer-events: none;
+    }
+
+    .markdown-body code {
+      font-family: var(--font-mono);
+      font-size: 0.875em;
+      background: var(--bg-code);
+      padding: 0.15em 0.4em;
+      border-radius: 4px;
+    }
+
+    .code-block {
+      position: relative;
+      margin: 1.3em 0;
+      direction: ltr;
+    }
+
+    .code-block pre {
+      margin: 0;
+      padding: 16px 18px;
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow-x: auto;
+      line-height: 1.6;
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+      scrollbar-width: thin;
+    }
+
+    .code-block pre code {
+      background: transparent;
+      padding: 0;
+      border-radius: 0;
+      font-size: 0.85rem;
+    }
+
+    .copy-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--ink-muted);
+      font: inherit;
+      font-size: 0.72rem;
+      padding: 3px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+      opacity: 0;
+      transition: opacity 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+
+    .code-block:hover .copy-btn,
+    .copy-btn:focus-visible {
+      opacity: 1;
+    }
+
+    .copy-btn:hover {
+      color: var(--ink);
+      border-color: var(--border-strong);
+    }
+
+    .table-wrap {
+      margin: 1.4em 0;
+      overflow-x: auto;
+    }
+
+    .markdown-body table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.92rem;
+    }
+
+    .markdown-body th,
+    .markdown-body td {
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border);
+      text-align: start;
+    }
+
+    .markdown-body th {
+      font-weight: 600;
+      border-bottom-color: var(--border-strong);
+      color: var(--ink);
+    }
+
+    .markdown-body img {
+      max-width: 100%;
+      height: auto;
+      border-radius: 6px;
+      display: block;
+      margin: 1.4em auto;
+    }
+
+    /* PDF Viewer */
+    .pdf-viewer {
+      position: fixed;
+      top: var(--bar-height);
+      left: 0;
+      right: 0;
+      bottom: 0;
+      width: 100%;
+      height: calc(100dvh - var(--bar-height));
+      display: flex;
+    }
+
+    .pdf-viewer[hidden] {
+      display: none;
+    }
+
+    .pdf-frame {
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      min-height: calc(100dvh - var(--bar-height));
+      display: block;
+      border: 0;
+      background: var(--bg);
+    }
+
+    /* Image Viewer */
+    .image-viewer {
+      position: fixed;
+      top: var(--bar-height);
+      left: 0;
+      right: 0;
+      bottom: 0;
+      width: 100%;
+      height: calc(100dvh - var(--bar-height));
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+      user-select: none;
+      cursor: grab;
+      background: var(--bg);
+    }
+
+    .image-viewer.dragging {
+      cursor: grabbing;
+    }
+
+    .image-viewer[hidden] {
+      display: none;
+    }
+
+    .image-canvas {
+      max-width: calc(100% - 64px);
+      max-height: calc(100% - 96px);
+      object-fit: contain;
+      transform-origin: center center;
+      transition: transform 90ms ease-out;
+      pointer-events: none;
+      border-radius: 4px;
+    }
+
+    .image-viewer.dragging .image-canvas {
+      transition: none;
+    }
+
+    .image-controls {
+      position: absolute;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 4px 6px;
+      background: var(--bg-bar);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.1);
+    }
+
+    .img-ctrl-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--ink-secondary);
+      font: inherit;
+      font-size: 0.78rem;
+      min-width: 30px;
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+
+    .img-ctrl-btn:hover {
+      background: var(--bg-elevated);
+      color: var(--ink);
+    }
+
+    .img-ctrl-btn svg {
+      width: 14px;
+      height: 14px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .img-zoom-readout {
+      min-width: 48px;
+      font-variant-numeric: tabular-nums;
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+    }
+
+    /* Clean full-document image export mode */
+    body.exporting-image .topbar,
+    body.exporting-image .toc-panel,
+    body.exporting-image .progress-bar,
+    body.exporting-image .copy-btn,
+    body.exporting-image .drop-overlay,
+    body.exporting-image .toast,
+    body.exporting-image .image-controls {
+      display: none !important;
+    }
+
+    body.exporting-image .stage {
+      padding: 40px 40px 56px;
+    }
+
+    @media (max-width: 640px) {
+      .doc-meta, .btn-label {
+        display: none;
+      }
+      .icon-btn {
+        padding: 0 8px;
+      }
+    }
+
+    @media print {
+      .topbar, .toc-panel, .progress-bar, .copy-btn, .drop-overlay, .toast, .image-controls {
+        display: none !important;
+      }
+      .stage {
+        max-width: none;
+        padding: 0;
+      }
+      .image-viewer {
+        position: static;
+        height: auto;
+        overflow: visible;
+      }
+      .image-canvas {
+        max-width: 100%;
+        max-height: 95vh;
+        transform: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="progress-bar" id="progressBar" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <span class="doc-title" id="docTitle">Markdown 查看器</span>
+      <span class="doc-meta" id="docMeta"></span>
+    </div>
+
+    <div class="topbar-actions">
+      <input type="file" id="fileInput" accept=".md,.markdown,.mdown,.mkd,.txt,.pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp,.svg,.ico,.avif,text/markdown,text/plain,application/pdf,image/*" hidden>
+
+      <button type="button" class="icon-btn" id="openBtn" title="打开文件 (Ctrl+O)">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+          <polyline points="14 2 14 8 20 8"/>
+        </svg>
+        <span class="btn-label" data-i18n="open">打开</span>
+      </button>
+
+      <button type="button" class="icon-btn" id="tocBtn" aria-expanded="false" aria-controls="tocPanel" title="目录 (T)" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <line x1="4" y1="6" x2="20" y2="6"/>
+          <line x1="4" y1="12" x2="14" y2="12"/>
+          <line x1="4" y1="18" x2="17" y2="18"/>
+        </svg>
+        <span class="btn-label" data-i18n="toc">目录</span>
+      </button>
+
+      <button type="button" class="icon-btn" id="exportBtn" popovertarget="exportMenu" title="导出与打印" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="7 10 12 15 17 10"/>
+          <line x1="12" y1="15" x2="12" y2="3"/>
+        </svg>
+        <span class="btn-label" data-i18n="export">导出</span>
+      </button>
+
+      <button type="button" class="icon-btn" id="themeBtn" title="切换明暗主题">
+        <span class="theme-opt-dark">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+          <span class="sr-only" data-i18n="switchToDark">切换到深色主题</span>
+        </span>
+        <span class="theme-opt-light">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+          </svg>
+          <span class="sr-only" data-i18n="switchToLight">切换到浅色主题</span>
+        </span>
+      </button>
+
+      <button type="button" class="icon-btn" id="settingsBtn" title="设置">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+        <span class="sr-only" data-i18n="settings">设置</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="popover-menu" id="exportMenu" popover>
+    <button type="button" class="menu-item" id="exportPdfBtn">
+      <span class="menu-item-left">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+          <polyline points="14 2 14 8 20 8"/>
+          <line x1="9" y1="15" x2="15" y2="15"/>
+        </svg>
+        <span data-i18n="exportPdf">导出为 PDF</span>
+      </span>
+    </button>
+    <button type="button" class="menu-item" id="exportImgBtn">
+      <span class="menu-item-left">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+          <circle cx="8.5" cy="8.5" r="1.5"/>
+          <polyline points="21 15 16 10 5 21"/>
+        </svg>
+        <span data-i18n="exportImage">导出为图片 (PNG / JPG)</span>
+      </span>
+    </button>
+    <div class="menu-sep" role="separator"></div>
+    <button type="button" class="menu-item" id="printBtn">
+      <span class="menu-item-left">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <polyline points="6 9 6 2 18 2 18 9"/>
+          <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
+          <rect x="6" y="14" width="12" height="8"/>
+        </svg>
+        <span data-i18n="print">打印</span>
+      </span>
+      <span class="menu-shortcut">Ctrl+P</span>
+    </button>
+  </div>
+
+  <aside class="toc-panel" id="tocPanel" aria-label="目录" hidden>
+    <div class="toc-label" data-i18n="toc">目录</div>
+    <ul class="toc-list" id="tocList"></ul>
+  </aside>
+
+  <main class="stage" id="stage">
+    <section class="empty-state" id="emptyState">
+      <div class="empty-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>
+        </svg>
+      </div>
+      <h1 class="empty-heading" data-i18n="emptyHeading">拖入 Markdown、PDF 或图片开始查看</h1>
+      <p class="empty-sub" data-i18n="emptySub">支持本地 .md、.pdf 与常见图片格式拖拽、打开或直接粘贴文本，纯本地离线渲染。</p>
+      <div class="empty-actions">
+        <button type="button" class="btn-primary" id="emptyOpenBtn" data-i18n="chooseFile">选择文件</button>
+        <button type="button" class="btn-ghost" id="pasteBtn" data-i18n="pasteText">粘贴文本</button>
+        <button type="button" class="btn-ghost" id="sampleBtn" data-i18n="viewSample">查看示例</button>
+      </div>
+    </section>
+
+    <article class="markdown-body" id="viewer" hidden></article>
+  </main>
+
+  <section class="pdf-viewer" id="pdfViewer" hidden>
+    <iframe class="pdf-frame" id="pdfFrame" title="PDF"></iframe>
+  </section>
+
+  <section class="image-viewer" id="imageViewer" hidden>
+    <img class="image-canvas" id="imageCanvas" alt="">
+    <div class="image-controls" id="imageControls">
+      <button type="button" class="img-ctrl-btn" id="imgZoomOut" title="缩小">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      </button>
+      <button type="button" class="img-ctrl-btn img-zoom-readout" id="imgZoomReset" title="适应窗口">100%</button>
+      <button type="button" class="img-ctrl-btn" id="imgZoomIn" title="放大">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      </button>
+      <button type="button" class="img-ctrl-btn" id="imgRotate" title="旋转 90° (R)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><polyline points="21 3 21 8 16 8"/></svg>
+      </button>
+    </div>
+  </section>
+
+  <div class="drop-overlay" id="dropOverlay" aria-hidden="true">
+    <div class="drop-box" data-i18n="dropHint">松开以打开 Markdown 文档</div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <dialog class="modal-dialog" id="pasteDialog" closedby="any" aria-labelledby="pasteDialogTitle">
+    <div class="modal-header">
+      <h1 class="modal-title" id="pasteDialogTitle" data-i18n="pasteDialogTitle">粘贴 Markdown 内容</h1>
+    </div>
+    <textarea id="pasteInput" placeholder="# 标题&#10;&#10;在此粘贴或输入 Markdown..."></textarea>
+    <form method="dialog" class="modal-footer">
+      <button type="submit" value="cancel" class="btn-ghost" data-i18n="cancel">取消</button>
+      <button type="button" class="btn-primary" id="pasteConfirmBtn" data-i18n="renderView">渲染查看</button>
+    </form>
+  </dialog>
+
+  <dialog class="modal-dialog settings-dialog" id="settingsDialog" closedby="any" aria-labelledby="settingsDialogTitle">
+    <div class="modal-header">
+      <h1 class="modal-title" id="settingsDialogTitle" data-i18n="settingsTitle">设置</h1>
+    </div>
+
+    <div class="settings-list">
+      <div class="settings-row">
+        <label class="settings-label" for="langSelect" data-i18n="langLabel">界面语言</label>
+        <select class="settings-select" id="langSelect" autofocus></select>
+      </div>
+
+      <div class="settings-row" id="defaultAppRow" hidden>
+        <span class="settings-label" data-i18n="defaultAppLabel">默认打开软件</span>
+        <p class="settings-desc" data-i18n="defaultAppDesc">将 MD Viewer 注册为 Windows 默认 .md 打开方式</p>
+        <div class="settings-action-row">
+          <button type="button" class="btn-ghost" id="setDefaultBtn" data-i18n="setDefaultBtn">设为默认 .md 软件</button>
+          <span class="settings-status" id="defaultStatus"></span>
+        </div>
+      </div>
+    </div>
+
+    <form method="dialog" class="modal-footer">
+      <button type="submit" value="close" class="btn-primary" data-i18n="close">关闭</button>
+    </form>
+  </dialog>
+
+  <script src="./i18n.js"></script>
+  <script>
+    (() => {
+      const $ = (id) => document.getElementById(id);
+      const I18N = window.MD_I18N;
+
+      const docTitle = $("docTitle");
+      const docMeta = $("docMeta");
+      const fileInput = $("fileInput");
+      const openBtn = $("openBtn");
+      const emptyOpenBtn = $("emptyOpenBtn");
+      const pasteBtn = $("pasteBtn");
+      const sampleBtn = $("sampleBtn");
+      const tocBtn = $("tocBtn");
+      const tocPanel = $("tocPanel");
+      const tocList = $("tocList");
+      const exportBtn = $("exportBtn");
+      const exportMenu = $("exportMenu");
+      const exportPdfBtn = $("exportPdfBtn");
+      const exportImgBtn = $("exportImgBtn");
+      const printBtn = $("printBtn");
+      const themeBtn = $("themeBtn");
+      const settingsBtn = $("settingsBtn");
+      const settingsDialog = $("settingsDialog");
+      const langSelect = $("langSelect");
+      const defaultAppRow = $("defaultAppRow");
+      const setDefaultBtn = $("setDefaultBtn");
+      const defaultStatus = $("defaultStatus");
+      const stage = $("stage");
+      const emptyState = $("emptyState");
+      const viewer = $("viewer");
+      const pdfViewer = $("pdfViewer");
+      const pdfFrame = $("pdfFrame");
+      const imageViewer = $("imageViewer");
+      const imageCanvas = $("imageCanvas");
+      const imgZoomOut = $("imgZoomOut");
+      const imgZoomReset = $("imgZoomReset");
+      const imgZoomIn = $("imgZoomIn");
+      const imgRotate = $("imgRotate");
+      const dropOverlay = $("dropOverlay");
+      const progressBar = $("progressBar");
+      const toastEl = $("toast");
+      const pasteDialog = $("pasteDialog");
+      const pasteInput = $("pasteInput");
+      const pasteConfirmBtn = $("pasteConfirmBtn");
+
+      let currentLangPref = I18N.getStoredLangPref();
+      let currentLang = I18N.resolveLang(currentLangPref);
+      let currentDocKind = null; // "markdown" | "pdf" | "image" | null
+      let currentDocName = null;
+      let currentDocContent = "";
+      let currentDocBaseUrl = "";
+      let currentDocSize = 0;
+      let currentObjectUrl = null;
+      let toastTimer = null;
+
+      // Image viewer transform state
+      let imgScale = 1;
+      let imgRotation = 0;
+      let imgOffsetX = 0;
+      let imgOffsetY = 0;
+      let isDraggingImg = false;
+      let dragStartX = 0;
+      let dragStartY = 0;
+
+      function t(key) {
+        return I18N.MESSAGES[currentLang]?.[key] ?? I18N.MESSAGES.en[key] ?? key;
+      }
+
+      function showToast(msg) {
+        clearTimeout(toastTimer);
+        toastEl.textContent = msg;
+        toastEl.classList.add("visible");
+        toastTimer = setTimeout(() => toastEl.classList.remove("visible"), 2200);
+      }
+
+      /* ---------------- i18n Application ---------------- */
+      function populateLangSelect() {
+        const sysCode = I18N.detectSystemLang();
+        const sysMeta = I18N.getLangMeta(sysCode);
+        langSelect.replaceChildren();
+
+        const sysOpt = document.createElement("option");
+        sysOpt.value = "system";
+        sysOpt.textContent = `${t("langSystem")} (${sysMeta.label})`;
+        langSelect.appendChild(sysOpt);
+
+        for (const lang of I18N.LANGUAGES) {
+          const opt = document.createElement("option");
+          opt.value = lang.code;
+          opt.textContent = lang.label;
+          langSelect.appendChild(opt);
+        }
+        langSelect.value = currentLangPref;
+      }
+
+      function applyLanguage() {
+        currentLang = I18N.resolveLang(currentLangPref);
+        const meta = I18N.getLangMeta(currentLang);
+        document.documentElement.lang = currentLang === "zh" ? "zh-CN" : currentLang;
+        document.documentElement.dir = meta.dir;
+
+        document.querySelectorAll("[data-i18n]").forEach((el) => {
+          const key = el.getAttribute("data-i18n");
+          if (key) el.textContent = t(key);
+        });
+
+        openBtn.title = t("openTitle");
+        tocBtn.title = t("tocTitle");
+        exportBtn.title = t("exportTitle");
+        themeBtn.title = t("themeTitle");
+        settingsBtn.title = t("settingsTitle");
+        imgZoomOut.title = t("zoomOut");
+        imgZoomIn.title = t("zoomIn");
+        imgZoomReset.title = t("fitWindow");
+        imgRotate.title = t("rotate");
+        tocPanel.setAttribute("aria-label", t("toc"));
+        pasteInput.placeholder = t("pastePlaceholder");
+
+        if (currentDocName) {
+          document.title = `${currentDocName} — ${t("appTitle")}`;
+          if (currentDocKind === "markdown") {
+            docMeta.textContent = computeStats(currentDocContent);
+          }
+        } else {
+          docTitle.textContent = t("appTitle");
+          document.title = t("appTitle");
+        }
+
+        viewer.querySelectorAll(".copy-btn").forEach((btn) => {
+          btn.textContent = t("copy");
+        });
+
+        populateLangSelect();
+      }
+
+      langSelect.addEventListener("change", () => {
+        currentLangPref = langSelect.value;
+        I18N.setStoredLangPref(currentLangPref);
+        applyLanguage();
+      });
+
+      /* ---------------- Modal light-dismiss fallback (closedby="any") ---------------- */
+      if (!("closedBy" in HTMLDialogElement.prototype)) {
+        const outside = (e, dialog) => {
+          const r = dialog.getBoundingClientRect();
+          return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        };
+        for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+          let pressedOutside = false;
+          dialog.addEventListener("pointerdown", (e) => { pressedOutside = outside(e, dialog); });
+          dialog.addEventListener("pointerup", (e) => {
+            if (pressedOutside && outside(e, dialog)) dialog.close();
+          });
+        }
+      }
+
+      for (const dialog of [pasteDialog, settingsDialog]) {
+        dialog.addEventListener("close", () => { dialog.returnValue = ""; });
+      }
+
+      /* ---------------- Theme Toggle (two-state, system-aware) ---------------- */
+      const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
+      const darkMedia = window.matchMedia("(prefers-color-scheme: dark)");
+
+      function readStoredScheme() {
+        try {
+          const val = localStorage.getItem("color-scheme");
+          return val === "light" || val === "dark" ? val : null;
+        } catch {
+          return null;
+        }
+      }
+
+      function applySchemeMeta(scheme) {
+        colorSchemeMeta.content = scheme ?? "light dark";
+      }
+
+      themeBtn.addEventListener("click", () => {
+        const systemScheme = darkMedia.matches ? "dark" : "light";
+        const currentRendered = readStoredScheme() ?? systemScheme;
+        const target = currentRendered === "dark" ? "light" : "dark";
+
+        if (target === systemScheme) {
+          try { localStorage.removeItem("color-scheme"); } catch {}
+          applySchemeMeta(null);
+        } else {
+          try { localStorage.setItem("color-scheme", target); } catch {}
+          applySchemeMeta(target);
+        }
+      });
+
+      window.addEventListener("storage", (e) => {
+        if (e.key === "color-scheme") applySchemeMeta(readStoredScheme());
+        if (e.key === "md-viewer-lang") {
+          currentLangPref = I18N.getStoredLangPref();
+          applyLanguage();
+        }
+      });
+
+      /* ---------------- Safe HTML Insertion (Sanitizer API + fallback) ---------------- */
+      const ALLOWED_ELEMENTS = [
+        "h1", "h2", "h3", "h4", "h5", "h6",
+        "p", "br", "hr", "blockquote",
+        "ul", "ol", "li",
+        "strong", "em", "del", "code", "pre",
+        "a", "img", "div", "span",
+        "table", "thead", "tbody", "tr", "th", "td",
+        "input"
+      ];
+      const ALLOWED_ATTRS = [
+        "id", "class", "href", "src", "alt", "title",
+        "target", "rel", "type", "checked", "disabled", "align"
+      ];
+
+      function isSafeUrl(url) {
+        if (!url) return false;
+        const trimmed = url.trim().toLowerCase();
+        if (trimmed.startsWith("#") || trimmed.startsWith("/") || trimmed.startsWith("./") || trimmed.startsWith("../")) {
+          return true;
+        }
+        return /^https?:\/\/|^mailto:|^data:image\/(png|jpeg|gif|webp|avif);base64,/i.test(trimmed);
+      }
+
+      function fallbackSanitizeToFragment(html) {
+        const doc = new DOMParser().parseFromString(html, "text/html");
+        const allowedTagSet = new Set(ALLOWED_ELEMENTS);
+        const allowedAttrSet = new Set(ALLOWED_ATTRS);
+
+        function cleanNode(node) {
+          const children = Array.from(node.childNodes);
+          for (const child of children) {
+            if (child.nodeType === Node.ELEMENT_NODE) {
+              const tag = child.tagName.toLowerCase();
+              if (!allowedTagSet.has(tag)) {
+                child.remove();
+                continue;
+              }
+              for (const attr of Array.from(child.attributes)) {
+                const name = attr.name.toLowerCase();
+                if (!allowedAttrSet.has(name)) {
+                  child.removeAttribute(attr.name);
+                  continue;
+                }
+                if ((name === "href" || name === "src") && !isSafeUrl(attr.value)) {
+                  child.removeAttribute(attr.name);
+                }
+                if (tag === "input" && name === "type" && attr.value.toLowerCase() !== "checkbox") {
+                  child.remove();
+                  break;
+                }
+              }
+              if (child.isConnected) cleanNode(child);
+            } else if (child.nodeType === Node.COMMENT_NODE) {
+              child.remove();
+            }
+          }
+        }
+
+        cleanNode(doc.body);
+        const frag = document.createDocumentFragment();
+        frag.append(...doc.body.childNodes);
+        return frag;
+      }
+
+      function safeSetHTML(el, html) {
+        if ("setHTML" in Element.prototype) {
+          el.setHTML(html, {
+            sanitizer: {
+              elements: ALLOWED_ELEMENTS,
+              attributes: ALLOWED_ATTRS
+            }
+          });
+        } else {
+          el.replaceChildren(fallbackSanitizeToFragment(html));
+        }
+      }
+
+      /* ---------------- Minimalist Markdown Parser (CommonMark + GFM) ---------------- */
+      function escapeHtml(str) {
+        return str
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function slugify(text, seen) {
+        const base = text
+          .toLowerCase()
+          .trim()
+          .replace(/[^\p{L}\p{N}\s-]/gu, "")
+          .replace(/\s+/g, "-") || "section";
+        const count = seen.get(base) || 0;
+        seen.set(base, count + 1);
+        return count === 0 ? base : `${base}-${count}`;
+      }
+
+      function resolveRelativeUrl(url) {
+        if (!url || !currentDocBaseUrl) return url;
+        const trimmed = url.trim();
+        if (/^(https?:|mailto:|data:|blob:|#|\/)/i.test(trimmed)) return trimmed;
+        try {
+          return new URL(trimmed, currentDocBaseUrl).href;
+        } catch {
+          return trimmed;
+        }
+      }
+
+      function parseInline(text) {
+        const tokens = [];
+        const stash = (html) => {
+          const idx = tokens.length;
+          tokens.push(html);
+          return `\u0000TOK${idx}\u0000`;
+        };
+
+        let out = text.replace(/`([^`]+)`/g, (_, code) => stash(`<code>${escapeHtml(code)}</code>`));
+
+        out = escapeHtml(out);
+
+        out = out.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;([^&]*)&quot;)?\)/g, (_, alt, rawUrl, title) => {
+          const url = resolveRelativeUrl(rawUrl);
+          if (!isSafeUrl(url)) return alt;
+          const titleAttr = title ? ` title="${title}"` : "";
+          return stash(`<img src="${url}" alt="${alt}"${titleAttr}>`);
+        });
+
+        out = out.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+&quot;([^&]*)&quot;)?\)/g, (_, label, rawUrl, title) => {
+          const url = resolveRelativeUrl(rawUrl);
+          if (!isSafeUrl(url)) return label;
+          const isExternal = /^https?:\/\//i.test(url) && !url.startsWith(location.origin) && !url.startsWith("https://mdbase.minimalmd.local/");
+          const extra = isExternal ? ` target="_blank" rel="noopener noreferrer"` : "";
+          const titleAttr = title ? ` title="${title}"` : "";
+          return stash(`<a href="${url}"${titleAttr}${extra}>${label}</a>`);
+        });
+
+        // Auto-link bare http(s) URLs
+        out = out.replace(/(^|[\s(（【：:])(https?:\/\/[^\s<>"'）)】]+)/g, (_, lead, url) => {
+          const clean = url.replace(/[.,;!?。，；！？]+$/, "");
+          const trail = url.slice(clean.length);
+          if (!isSafeUrl(clean)) return lead + url;
+          return lead + stash(`<a href="${clean}" target="_blank" rel="noopener noreferrer">${clean}</a>`) + trail;
+        });
+
+        out = out.replace(/\*\*\*(.+?)\*\*\*/g, "<strong><em>$1</em></strong>");
+        out = out.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+        out = out.replace(/__(.+?)__/g, "<strong>$1</strong>");
+        out = out.replace(/(?<!\*)\*(?!\s)(.+?)(?<!\s)\*(?!\*)/g, "<em>$1</em>");
+        out = out.replace(/(?<!\w)_(.+?)_(?!\w)/g, "<em>$1</em>");
+        out = out.replace(/~~(.+?)~~/g, "<del>$1</del>");
+
+        out = out.replace(/\u0000TOK(\d+)\u0000/g, (_, idx) => tokens[Number(idx)]);
+        return out;
+      }
+
+      function parseTableRow(line) {
+        const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+        return trimmed.split("|").map((cell) => cell.trim());
+      }
+
+      function isTableSeparator(line) {
+        return /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
+      }
+
+      function parseMarkdown(md) {
+        const lines = md.replace(/\r\n?/g, "\n").split("\n");
+        const html = [];
+        const headings = [];
+        const slugSeen = new Map();
+        let i = 0;
+
+        while (i < lines.length) {
+          const line = lines[i];
+
+          if (/^\s*$/.test(line)) {
+            i++;
+            continue;
+          }
+
+          const fenceMatch = line.match(/^(`{3,}|~{3,})(.*)$/);
+          if (fenceMatch) {
+            const fence = fenceMatch[1];
+            const lang = fenceMatch[2].trim().split(/\s+/)[0] || "";
+            const codeLines = [];
+            i++;
+            while (i < lines.length && !lines[i].startsWith(fence)) {
+              codeLines.push(lines[i]);
+              i++;
+            }
+            if (i < lines.length) i++;
+            const langClass = lang ? ` class="language-${escapeHtml(lang)}"` : "";
+            html.push(`<div class="code-block"><pre><code${langClass}>${escapeHtml(codeLines.join("\n"))}</code></pre></div>`);
+            continue;
+          }
+
+          if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
+            html.push("<hr>");
+            i++;
+            continue;
+          }
+
+          const headingMatch = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
+          if (headingMatch) {
+            const level = headingMatch[1].length;
+            const rawText = headingMatch[2];
+            const plainText = rawText.replace(/`([^`]+)`/g, "$1").replace(/[*_~[\]()]/g, "").trim();
+            const id = slugify(plainText, slugSeen);
+            headings.push({ level, text: plainText, id });
+            html.push(`<h${level} id="${id}">${parseInline(rawText)}</h${level}>`);
+            i++;
+            continue;
+          }
+
+          if (/^\s*>\s?/.test(line)) {
+            const quoteLines = [];
+            while (i < lines.length && (/^\s*>\s?/.test(lines[i]) || (quoteLines.length && !/^\s*$/.test(lines[i]) && !/^(#{1,6}\s|```|~~~)/.test(lines[i])))) {
+              quoteLines.push(lines[i].replace(/^\s*>\s?/, ""));
+              i++;
+            }
+            const inner = parseMarkdown(quoteLines.join("\n"));
+            html.push(`<blockquote>${inner.html}</blockquote>`);
+            continue;
+          }
+
+          if (line.includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+            const headers = parseTableRow(line);
+            const aligns = parseTableRow(lines[i + 1]).map((cell) => {
+              const left = cell.startsWith(":");
+              const right = cell.endsWith(":");
+              if (left && right) return "center";
+              if (right) return "right";
+              return "left";
+            });
+            i += 2;
+            const rows = [];
+            while (i < lines.length && lines[i].includes("|") && !/^\s*$/.test(lines[i])) {
+              rows.push(parseTableRow(lines[i]));
+              i++;
+            }
+            const thead = `<thead><tr>${headers.map((h, idx) => `<th align="${aligns[idx] || "left"}">${parseInline(h)}</th>`).join("")}</tr></thead>`;
+            const tbody = `<tbody>${rows.map((r) => `<tr>${headers.map((_, idx) => `<td align="${aligns[idx] || "left"}">${parseInline(r[idx] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody>`;
+            html.push(`<div class="table-wrap"><table>${thead}${tbody}</table></div>`);
+            continue;
+          }
+
+          const listMatch = line.match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/);
+          if (listMatch) {
+            const ordered = /\d+\./.test(listMatch[2]);
+            const tag = ordered ? "ol" : "ul";
+            const items = [];
+            while (i < lines.length) {
+              const m = lines[i].match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/);
+              if (!m) break;
+              const isOrdered = /\d+\./.test(m[2]);
+              if (isOrdered !== ordered) break;
+              const content = m[3];
+              const task = !ordered ? content.match(/^\[( |x|X)\]\s+(.*)$/) : null;
+              if (task) {
+                const checked = task[1].toLowerCase() === "x" ? " checked" : "";
+                items.push(`<li class="task-item"><input type="checkbox" disabled${checked}><span>${parseInline(task[2])}</span></li>`);
+              } else {
+                items.push(`<li>${parseInline(content)}</li>`);
+              }
+              i++;
+            }
+            html.push(`<${tag}>${items.join("")}</${tag}>`);
+            continue;
+          }
+
+          const paraLines = [];
+          while (
+            i < lines.length &&
+            !/^\s*$/.test(lines[i]) &&
+            !/^(#{1,6}\s|```|~~~|\s*>\s?|\s*([-*+]|\d+\.)\s+|\s*([-*_])(\s*\1){2,}\s*$)/.test(lines[i])
+          ) {
+            if (lines[i].includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) break;
+            paraLines.push(lines[i]);
+            i++;
+          }
+          html.push(`<p>${parseInline(paraLines.join("\n")).replace(/\n/g, "<br>")}</p>`);
+        }
+
+        return { html: html.join("\n"), headings };
+      }
+
+      /* ---------------- Render & UI State ---------------- */
+      function computeStats(text) {
+        const cjk = (text.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g) || []).length;
+        const latin = (text.replace(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g, " ").match(/[\p{L}\p{N}]+/gu) || []).length;
+        const total = cjk + latin;
+        const mins = Math.max(1, Math.round(total / 260));
+        return t("stats")
+          .replace("{words}", total.toLocaleString())
+          .replace("{mins}", String(mins));
+      }
+
+      function attachCodeCopyButtons() {
+        viewer.querySelectorAll(".code-block").forEach((block) => {
+          const code = block.querySelector("code");
+          if (!code) return;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "copy-btn";
+          btn.textContent = t("copy");
+          btn.addEventListener("click", async () => {
+            try {
+              await navigator.clipboard.writeText(code.textContent || "");
+              btn.textContent = t("copied");
+              setTimeout(() => { btn.textContent = t("copy"); }, 1400);
+            } catch {
+              btn.textContent = t("copyFailed");
+              setTimeout(() => { btn.textContent = t("copy"); }, 1400);
+            }
+          });
+          block.appendChild(btn);
+        });
+      }
+
+      function renderToc(headings) {
+        tocList.replaceChildren();
+        if (headings.length < 2) {
+          tocBtn.hidden = true;
+          tocPanel.hidden = true;
+          tocBtn.setAttribute("aria-expanded", "false");
+          return;
+        }
+        tocBtn.hidden = false;
+        const frag = document.createDocumentFragment();
+        for (const h of headings) {
+          const li = document.createElement("li");
+          const a = document.createElement("a");
+          a.className = "toc-link";
+          a.href = `#${h.id}`;
+          a.dataset.level = String(h.level);
+          a.textContent = h.text;
+          a.addEventListener("click", () => {
+            if (window.innerWidth < 1100) {
+              tocPanel.hidden = true;
+              tocBtn.setAttribute("aria-expanded", "false");
+            }
+          });
+          li.appendChild(a);
+          frag.appendChild(li);
+        }
+        tocList.appendChild(frag);
+      }
+
+      function formatBytes(bytes) {
+        if (!bytes || bytes <= 0) return "";
+        if (bytes < 1024) return `${bytes} B`;
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+      }
+
+      function revokePreviousBlob() {
+        if (currentObjectUrl) {
+          URL.revokeObjectURL(currentObjectUrl);
+          currentObjectUrl = null;
+        }
+      }
+
+      function resetImageTransform() {
+        imgScale = 1;
+        imgRotation = 0;
+        imgOffsetX = 0;
+        imgOffsetY = 0;
+        applyImageTransform();
+      }
+
+      function applyImageTransform() {
+        imageCanvas.style.transform = `translate(${imgOffsetX}px, ${imgOffsetY}px) scale(${imgScale}) rotate(${imgRotation}deg)`;
+        imgZoomReset.textContent = `${Math.round(imgScale * 100)}%`;
+      }
+
+      function zoomImageBy(factor) {
+        imgScale = Math.min(8, Math.max(0.1, imgScale * factor));
+        applyImageTransform();
+      }
+
+      function renderMarkdown(content, filename, baseUrl = "") {
+        revokePreviousBlob();
+        currentDocKind = "markdown";
+        currentDocName = filename || t("untitled");
+        currentDocContent = content;
+        currentDocBaseUrl = baseUrl || "";
+        currentDocSize = 0;
+
+        const { html, headings } = parseMarkdown(content);
+        safeSetHTML(viewer, html);
+        attachCodeCopyButtons();
+        renderToc(headings);
+
+        docTitle.textContent = currentDocName;
+        document.title = `${currentDocName} — ${t("appTitle")}`;
+        docMeta.textContent = computeStats(content);
+
+        stage.hidden = false;
+        emptyState.hidden = true;
+        viewer.hidden = false;
+        pdfViewer.hidden = true;
+        pdfFrame.src = "about:blank";
+        imageViewer.hidden = true;
+        exportBtn.hidden = false;
+        exportPdfBtn.hidden = false;
+        exportImgBtn.hidden = false;
+        window.scrollTo({ top: 0, behavior: "instant" });
+        updateProgress();
+      }
+
+      function renderPdf(fileUrl, filename, size = 0) {
+        currentDocKind = "pdf";
+        currentDocName = filename || "document.pdf";
+        currentDocContent = "";
+        currentDocSize = size;
+
+        tocBtn.hidden = true;
+        tocPanel.hidden = true;
+        tocBtn.setAttribute("aria-expanded", "false");
+
+        docTitle.textContent = currentDocName;
+        document.title = `${currentDocName} — ${t("appTitle")}`;
+        docMeta.textContent = size ? `PDF · ${formatBytes(size)}` : "PDF";
+
+        stage.hidden = true;
+        emptyState.hidden = true;
+        viewer.hidden = true;
+        imageViewer.hidden = true;
+        pdfViewer.hidden = false;
+        pdfFrame.src = fileUrl;
+
+        exportBtn.hidden = false;
+        exportPdfBtn.hidden = true;
+        exportImgBtn.hidden = true;
+        progressBar.style.width = "0%";
+      }
+
+      function renderImage(fileUrl, filename, size = 0) {
+        currentDocKind = "image";
+        currentDocName = filename || "image";
+        currentDocContent = "";
+        currentDocSize = size;
+
+        tocBtn.hidden = true;
+        tocPanel.hidden = true;
+        tocBtn.setAttribute("aria-expanded", "false");
+
+        docTitle.textContent = currentDocName;
+        document.title = `${currentDocName} — ${t("appTitle")}`;
+        docMeta.textContent = size ? formatBytes(size) : "";
+
+        stage.hidden = true;
+        emptyState.hidden = true;
+        viewer.hidden = true;
+        pdfViewer.hidden = true;
+        pdfFrame.src = "about:blank";
+        imageViewer.hidden = false;
+
+        resetImageTransform();
+        imageCanvas.alt = currentDocName;
+        imageCanvas.onload = () => {
+          const dims = `${imageCanvas.naturalWidth} × ${imageCanvas.naturalHeight}`;
+          docMeta.textContent = size ? `${dims} · ${formatBytes(size)}` : dims;
+        };
+        imageCanvas.src = fileUrl;
+
+        exportBtn.hidden = false;
+        exportPdfBtn.hidden = false;
+        exportImgBtn.hidden = true;
+        progressBar.style.width = "0%";
+      }
+
+      function openPayload(payload) {
+        if (!payload) return;
+        const kind = payload.kind || "markdown";
+        if (kind === "pdf") {
+          revokePreviousBlob();
+          renderPdf(payload.fileUrl, payload.name, payload.size);
+        } else if (kind === "image") {
+          revokePreviousBlob();
+          renderImage(payload.fileUrl, payload.name, payload.size);
+        } else {
+          renderMarkdown(payload.content ?? "", payload.name, payload.baseUrl || "");
+        }
+      }
+
+      function readFile(file) {
+        if (!file) return;
+        const lower = file.name.toLowerCase();
+        if (file.type === "application/pdf" || lower.endsWith(".pdf")) {
+          revokePreviousBlob();
+          currentObjectUrl = URL.createObjectURL(file);
+          renderPdf(currentObjectUrl, file.name, file.size);
+          return;
+        }
+        if (file.type.startsWith("image/") || /\.(png|jpe?g|gif|webp|bmp|svg|ico|avif)$/i.test(lower)) {
+          revokePreviousBlob();
+          currentObjectUrl = URL.createObjectURL(file);
+          renderImage(currentObjectUrl, file.name, file.size);
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => renderMarkdown(String(reader.result || ""), file.name);
+        reader.readAsText(file, "utf-8");
+      }
+
+      /* ---------------- Image Viewer Controls ---------------- */
+      imgZoomIn.addEventListener("click", () => zoomImageBy(1.25));
+      imgZoomOut.addEventListener("click", () => zoomImageBy(0.8));
+      imgZoomReset.addEventListener("click", resetImageTransform);
+      imgRotate.addEventListener("click", () => {
+        imgRotation = (imgRotation + 90) % 360;
+        applyImageTransform();
+      });
+
+      imageViewer.addEventListener("wheel", (e) => {
+        if (imageViewer.hidden) return;
+        e.preventDefault();
+        zoomImageBy(e.deltaY < 0 ? 1.12 : 0.89);
+      }, { passive: false });
+
+      imageViewer.addEventListener("dblclick", (e) => {
+        if (e.target.closest(".image-controls")) return;
+        if (imgScale === 1 && imgOffsetX === 0 && imgOffsetY === 0 && imgRotation === 0) {
+          imgScale = 2;
+          applyImageTransform();
+        } else {
+          resetImageTransform();
+        }
+      });
+
+      imageViewer.addEventListener("pointerdown", (e) => {
+        if (e.target.closest(".image-controls")) return;
+        isDraggingImg = true;
+        dragStartX = e.clientX - imgOffsetX;
+        dragStartY = e.clientY - imgOffsetY;
+        imageViewer.classList.add("dragging");
+        imageViewer.setPointerCapture(e.pointerId);
+      });
+
+      imageViewer.addEventListener("pointermove", (e) => {
+        if (!isDraggingImg) return;
+        imgOffsetX = e.clientX - dragStartX;
+        imgOffsetY = e.clientY - dragStartY;
+        applyImageTransform();
+      });
+
+      const endImgDrag = () => {
+        isDraggingImg = false;
+        imageViewer.classList.remove("dragging");
+      };
+      imageViewer.addEventListener("pointerup", endImgDrag);
+      imageViewer.addEventListener("pointercancel", endImgDrag);
+
+      /* ---------------- Export & Print Actions ---------------- */
+      function closeExportMenu() {
+        try { exportMenu.hidePopover(); } catch {}
+      }
+
+      async function handleExportPdf() {
+        closeExportMenu();
+        if (!currentDocKind || currentDocKind === "pdf") return;
+        if (window.mdApp?.exportPdf) {
+          const res = await window.mdApp.exportPdf(currentDocName);
+          if (res?.ok) showToast(t("exportSuccess"));
+          else if (!res?.canceled) showToast(t("exportFailed"));
+        } else {
+          window.print();
+        }
+      }
+
+      async function handleExportImage() {
+        closeExportMenu();
+        if (currentDocKind !== "markdown") return;
+        if (window.mdApp?.exportImage) {
+          const res = await window.mdApp.exportImage(currentDocName);
+          if (res?.ok) showToast(t("exportSuccess"));
+          else if (!res?.canceled) showToast(t("exportFailed"));
+        } else {
+          showToast(t("exportFailed"));
+        }
+      }
+
+      async function handlePrint() {
+        closeExportMenu();
+        if (!currentDocKind) return;
+        if (currentDocKind === "pdf") {
+          try {
+            pdfFrame.contentWindow?.focus();
+            pdfFrame.contentWindow?.print();
+            return;
+          } catch {}
+        }
+        if (window.mdApp?.printDoc) {
+          await window.mdApp.printDoc();
+        } else {
+          window.print();
+        }
+      }
+
+      exportPdfBtn.addEventListener("click", handleExportPdf);
+      exportImgBtn.addEventListener("click", handleExportImage);
+      printBtn.addEventListener("click", handlePrint);
+
+      /* ---------------- Interactions ---------------- */
+      async function triggerOpenFile() {
+        if (window.mdApp?.openFile) {
+          const payload = await window.mdApp.openFile();
+          if (payload) openPayload(payload);
+        } else {
+          fileInput.click();
+        }
+      }
+
+      openBtn.addEventListener("click", triggerOpenFile);
+      emptyOpenBtn.addEventListener("click", triggerOpenFile);
+      fileInput.addEventListener("change", () => {
+        if (fileInput.files?.[0]) {
+          readFile(fileInput.files[0]);
+          fileInput.value = "";
+        }
+      });
+
+      settingsBtn.addEventListener("click", () => {
+        defaultStatus.textContent = "";
+        populateLangSelect();
+        settingsDialog.showModal();
+      });
+
+      if (window.mdApp?.setDefaultMd) {
+        defaultAppRow.hidden = false;
+        setDefaultBtn.addEventListener("click", async () => {
+          setDefaultBtn.disabled = true;
+          defaultStatus.textContent = t("settingDefault");
+          try {
+            const res = await window.mdApp.setDefaultMd();
+            defaultStatus.textContent = res?.ok ? t("defaultOpened") : t("defaultFailed");
+          } catch {
+            defaultStatus.textContent = t("defaultFailed");
+          } finally {
+            setDefaultBtn.disabled = false;
+          }
+        });
+      }
+
+      if (window.mdApp?.onFileOpened) {
+        window.mdApp.onFileOpened((payload) => {
+          openPayload(payload);
+        });
+        window.mdApp.ready();
+      }
+
+      tocBtn.addEventListener("click", () => {
+        const open = tocPanel.hidden;
+        tocPanel.hidden = !open;
+        tocBtn.setAttribute("aria-expanded", String(open));
+      });
+
+      document.addEventListener("click", (e) => {
+        if (!tocPanel.hidden && !tocPanel.contains(e.target) && !tocBtn.contains(e.target)) {
+          tocPanel.hidden = true;
+          tocBtn.setAttribute("aria-expanded", "false");
+        }
+      });
+
+      pasteBtn.addEventListener("click", () => {
+        pasteInput.value = "";
+        pasteDialog.showModal();
+        pasteInput.focus();
+      });
+
+      pasteConfirmBtn.addEventListener("click", () => {
+        const text = pasteInput.value.trim();
+        if (text) {
+          renderMarkdown(text, t("pastedDoc"));
+          pasteDialog.close();
+        }
+      });
+
+      window.addEventListener("paste", (e) => {
+        if (pasteDialog.open || settingsDialog.open) return;
+        const active = document.activeElement;
+        if (active && (active.tagName === "TEXTAREA" || active.tagName === "INPUT" || active.tagName === "SELECT")) return;
+        const text = e.clipboardData?.getData("text/plain");
+        if (text && text.trim()) {
+          renderMarkdown(text, t("clipboardDoc"));
+        }
+      });
+
+      // Drag and drop
+      let dragDepth = 0;
+      window.addEventListener("dragenter", (e) => {
+        e.preventDefault();
+        dragDepth++;
+        dropOverlay.classList.add("active");
+      });
+      window.addEventListener("dragover", (e) => e.preventDefault());
+      window.addEventListener("dragleave", () => {
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) dropOverlay.classList.remove("active");
+      });
+      window.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dragDepth = 0;
+        dropOverlay.classList.remove("active");
+        const file = e.dataTransfer?.files?.[0];
+        if (file) readFile(file);
+      });
+
+      // Keyboard shortcuts
+      window.addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
+          e.preventDefault();
+          triggerOpenFile();
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "p") {
+          if (currentDocKind) {
+            e.preventDefault();
+            handlePrint();
+          }
+        } else if (
+          currentDocKind === "image" &&
+          !e.ctrlKey && !e.metaKey && !e.altKey &&
+          !pasteDialog.open && !settingsDialog.open
+        ) {
+          if (e.key.toLowerCase() === "r") {
+            imgRotation = (imgRotation + 90) % 360;
+            applyImageTransform();
+          } else if (e.key === "+" || e.key === "=") {
+            zoomImageBy(1.25);
+          } else if (e.key === "-") {
+            zoomImageBy(0.8);
+          } else if (e.key === "0") {
+            resetImageTransform();
+          }
+        } else if (
+          e.key.toLowerCase() === "t" &&
+          !e.ctrlKey && !e.metaKey && !e.altKey &&
+          !pasteDialog.open && !settingsDialog.open && !tocBtn.hidden
+        ) {
+          tocBtn.click();
+        } else if (e.key === "Escape" && !tocPanel.hidden) {
+          tocPanel.hidden = true;
+          tocBtn.setAttribute("aria-expanded", "false");
+        }
+      });
+
+      // Scroll progress
+      function updateProgress() {
+        if (viewer.hidden) {
+          progressBar.style.width = "0%";
+          return;
+        }
+        const scrollable = document.documentElement.scrollHeight - window.innerHeight;
+        const ratio = scrollable > 0 ? Math.min(1, Math.max(0, window.scrollY / scrollable)) : 0;
+        progressBar.style.width = `${(ratio * 100).toFixed(1)}%`;
+      }
+      window.addEventListener("scroll", updateProgress, { passive: true });
+      window.addEventListener("resize", updateProgress, { passive: true });
+
+      const SAMPLE_MD = `# 1MB MD Viewer
+
+A minimalist, distraction-free Markdown viewer.
+
+## Highlights
+
+- **Minimalist Typography**: Clean paper-like layout with comfortable reading width
+- **15 Languages**: Auto-matches your system language, switchable in Settings
+- **Export & Print**: Export to **PDF**, high-DPI **PNG / JPG**, or print directly
+- **Windows Integration**: Open \`.md\` files from "Open with" or set as default in Settings
+
+## Example
+
+> Less is more. Good tools stay quiet until you need them.
+
+- [x] Headings, lists, blockquotes & task lists
+- [x] Code blocks with one-click copy
+- [x] GFM tables & outline navigation
+- [x] PDF / Image export & Print
+
+\`\`\`js
+function greet(name) {
+  return \`Hello, \${name}!\`;
+}
+console.log(greet("Markdown"));
+\`\`\`
+
+| Shortcut | Action |
+| :--- | :--- |
+| \`Ctrl + O\` | Open Markdown file |
+| \`Ctrl + V\` | Paste Markdown text |
+| \`Ctrl + P\` | Print document |
+| \`T\` | Toggle outline |`;
+
+      sampleBtn.addEventListener("click", () => renderMarkdown(SAMPLE_MD, t("sampleDoc")));
+
+      // Initialize UI language immediately
+      applyLanguage();
+    })();
+  </script>
+</body>
+</html>

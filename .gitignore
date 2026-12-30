@@ -1,0 +1,8 @@
+node_modules/
+dist/
+releases/
+native/libs/
+*.log
+_shot_*.html
+.DS_Store
+Thumbs.db
