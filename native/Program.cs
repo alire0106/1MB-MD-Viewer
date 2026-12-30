@@ -478,6 +478,7 @@ namespace MinimalMDViewer
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer { MaxJsonLength = 64 * 1024 * 1024 };
 
         private string _pendingFilePath;
+        private string _mappedBaseDir;
         private bool _rendererReady;
 
         public string CurrentFileKey { get; private set; }
@@ -531,7 +532,29 @@ namespace MinimalMDViewer
                 _pendingFilePath = filePath;
                 return;
             }
+            if (EnsureBaseDirMappedAndMaybeReload(filePath))
+            {
+                return;
+            }
             SendFileToRenderer(filePath);
+        }
+
+        private bool EnsureBaseDirMappedAndMaybeReload(string filePath)
+        {
+            if (string.IsNullOrEmpty(filePath) || _webView == null || _webView.CoreWebView2 == null) return false;
+            string dirPath = Path.GetDirectoryName(filePath);
+            if (string.IsNullOrEmpty(dirPath)) return false;
+            if (string.Equals(_mappedBaseDir, dirPath, StringComparison.OrdinalIgnoreCase)) return false;
+
+            _webView.CoreWebView2.SetVirtualHostNameToFolderMapping(
+                BaseHost,
+                dirPath,
+                CoreWebView2HostResourceAccessKind.Allow);
+            _mappedBaseDir = dirPath;
+            _pendingFilePath = filePath;
+            _rendererReady = false;
+            _webView.CoreWebView2.Reload();
+            return true;
         }
 
         private async Task InitializeWebViewAsync()
@@ -572,6 +595,20 @@ namespace MinimalMDViewer
                 AppHost,
                 RuntimeBootstrap.AssetsDir,
                 CoreWebView2HostResourceAccessKind.Allow);
+
+            // Pre-map initial file's directory BEFORE first Navigate so WebView2 activates the mapping immediately
+            if (!string.IsNullOrEmpty(_pendingFilePath))
+            {
+                string initDir = Path.GetDirectoryName(_pendingFilePath);
+                if (!string.IsNullOrEmpty(initDir) && Directory.Exists(initDir))
+                {
+                    core.SetVirtualHostNameToFolderMapping(
+                        BaseHost,
+                        initDir,
+                        CoreWebView2HostResourceAccessKind.Allow);
+                    _mappedBaseDir = initDir;
+                }
+            }
 
             core.DocumentTitleChanged += (s, e) =>
             {
@@ -661,6 +698,10 @@ namespace MinimalMDViewer
                     if (!string.IsNullOrEmpty(_pendingFilePath))
                     {
                         string target = _pendingFilePath;
+                        if (EnsureBaseDirMappedAndMaybeReload(target))
+                        {
+                            return;
+                        }
                         _pendingFilePath = null;
                         SendFileToRenderer(target);
                     }
@@ -751,6 +792,10 @@ namespace MinimalMDViewer
                 }
 
                 CurrentFileKey = first.ToLowerInvariant();
+                if (EnsureBaseDirMappedAndMaybeReload(first))
+                {
+                    return null;
+                }
                 return BuildFilePayload(first);
             }
         }
@@ -911,10 +956,14 @@ namespace MinimalMDViewer
         private string RegisterLocalDirUrl(string dirPath)
         {
             if (string.IsNullOrEmpty(dirPath) || _webView == null || _webView.CoreWebView2 == null) return "";
-            _webView.CoreWebView2.SetVirtualHostNameToFolderMapping(
-                BaseHost,
-                dirPath,
-                CoreWebView2HostResourceAccessKind.Allow);
+            if (!string.Equals(_mappedBaseDir, dirPath, StringComparison.OrdinalIgnoreCase))
+            {
+                _webView.CoreWebView2.SetVirtualHostNameToFolderMapping(
+                    BaseHost,
+                    dirPath,
+                    CoreWebView2HostResourceAccessKind.Allow);
+                _mappedBaseDir = dirPath;
+            }
             return "https://" + BaseHost + "/";
         }
 
