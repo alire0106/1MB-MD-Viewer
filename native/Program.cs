@@ -87,7 +87,7 @@ namespace MinimalMDViewer
 
     internal static class RuntimeBootstrap
     {
-        public const string AppVersion = "2.0.2";
+        public const string AppVersion = "2.0.3";
         public static string AssetsDir { get; private set; }
         public static string IconPath { get; private set; }
 
@@ -674,6 +674,7 @@ namespace MinimalMDViewer
     exportPdf: (filename) => invoke('app:export-pdf', { filename }),
     exportImage: (filename) => invoke('app:export-image', { filename }),
     printDoc: () => invoke('app:print'),
+    setTheme: (isDark) => window.chrome.webview.postMessage(JSON.stringify({ type: 'theme', dark: !!isDark })),
     onFileOpened: (cb) => { fileListeners.push(cb); },
     ready: () => window.chrome.webview.postMessage(JSON.stringify({ type: 'ready' }))
   };
@@ -705,6 +706,13 @@ namespace MinimalMDViewer
                         _pendingFilePath = null;
                         SendFileToRenderer(target);
                     }
+                    return;
+                }
+
+                if (type == "theme")
+                {
+                    bool isDark = msg.ContainsKey("dark") && Convert.ToBoolean(msg["dark"]);
+                    ApplyWindowTheme(isDark);
                     return;
                 }
 
@@ -823,17 +831,27 @@ namespace MinimalMDViewer
                 if (dlg.ShowDialog(this) != DialogResult.OK || string.IsNullOrEmpty(dlg.FileName))
                     return new Dictionary<string, object> { { "ok", false }, { "canceled", true } };
 
+                var prevScheme = _webView.CoreWebView2.Profile.PreferredColorScheme;
                 try
                 {
+                    _webView.CoreWebView2.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Light;
                     var settings = _webView.CoreWebView2.Environment.CreatePrintSettings();
                     settings.ShouldPrintBackgrounds = true;
                     settings.ShouldPrintHeaderAndFooter = false;
+                    settings.MarginTop = 0.7;
+                    settings.MarginBottom = 0.7;
+                    settings.MarginLeft = 0.7;
+                    settings.MarginRight = 0.7;
                     bool ok = await _webView.CoreWebView2.PrintToPdfAsync(dlg.FileName, settings);
                     return new Dictionary<string, object> { { "ok", ok }, { "filePath", dlg.FileName } };
                 }
                 catch (Exception ex)
                 {
                     return new Dictionary<string, object> { { "ok", false }, { "reason", ex.Message } };
+                }
+                finally
+                {
+                    try { _webView.CoreWebView2.Profile.PreferredColorScheme = prevScheme; } catch { }
                 }
             }
         }
@@ -896,6 +914,24 @@ namespace MinimalMDViewer
                 try { await core.ExecuteScriptAsync("document.body.classList.remove('exporting-image')"); } catch { }
                 return result;
             }
+        }
+
+        private void ApplyWindowTheme(bool isDark)
+        {
+            Color bg = isDark ? Color.FromArgb(20, 20, 19) : Color.FromArgb(250, 250, 248);
+            BackColor = bg;
+            if (_webView != null) _webView.DefaultBackgroundColor = bg;
+            if (IsHandleCreated) NativeMethods.ApplyTitleBarTheme(Handle, isDark);
+            try
+            {
+                if (_webView != null && _webView.CoreWebView2 != null && _webView.CoreWebView2.Profile != null)
+                {
+                    _webView.CoreWebView2.Profile.PreferredColorScheme = isDark
+                        ? CoreWebView2PreferredColorScheme.Dark
+                        : CoreWebView2PreferredColorScheme.Light;
+                }
+            }
+            catch { }
         }
 
         private void SendFileToRenderer(string filePath)

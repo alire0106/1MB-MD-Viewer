@@ -998,18 +998,50 @@
       }
     }
 
+    @page {
+      size: A4;
+      margin: 18mm 18mm;
+    }
+
     @media print {
+      :root, html, body {
+        color-scheme: light !important;
+        background: #ffffff !important;
+        color: #1c1c1a !important;
+        --bg: #ffffff;
+        --bg-elevated: #f5f5f2;
+        --bg-code: #f5f5f2;
+        --ink: #1c1c1a;
+        --ink-secondary: #4a4944;
+        --ink-muted: #6e6d68;
+        --border: #e5e4df;
+        --border-strong: #cfcec7;
+        --quote-bar: #cfcec7;
+      }
       .topbar, .toc-panel, .progress-bar, .copy-btn, .drop-overlay, .toast, .image-controls {
         display: none !important;
       }
       .stage {
         max-width: none;
         padding: 0;
+        margin: 0;
+      }
+      .markdown-body pre,
+      .markdown-body blockquote,
+      .markdown-body table,
+      .markdown-body img {
+        break-inside: avoid;
+      }
+      .markdown-body h1,
+      .markdown-body h2,
+      .markdown-body h3 {
+        break-after: avoid;
       }
       .image-viewer {
         position: static;
         height: auto;
         overflow: visible;
+        background: #ffffff !important;
       }
       .image-canvas {
         max-width: 100%;
@@ -1051,8 +1083,8 @@
       <button type="button" class="icon-btn" id="exportBtn" popovertarget="exportMenu" title="导出与打印" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-          <polyline points="7 10 12 15 17 10"/>
-          <line x1="12" y1="15" x2="12" y2="3"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
         </svg>
         <span class="btn-label" data-i18n="export">导出</span>
       </button>
@@ -1379,9 +1411,19 @@
         }
       }
 
+      function syncHostTheme() {
+        const stored = readStoredScheme();
+        const isDark = stored ? stored === "dark" : darkMedia.matches;
+        window.mdApp?.setTheme?.(isDark);
+      }
+
       function applySchemeMeta(scheme) {
         colorSchemeMeta.content = scheme ?? "light dark";
+        syncHostTheme();
       }
+
+      darkMedia.addEventListener("change", syncHostTheme);
+      syncHostTheme();
 
       themeBtn.addEventListener("click", () => {
         const systemScheme = darkMedia.matches ? "dark" : "light";
@@ -1834,7 +1876,8 @@
         viewer.hidden = true;
         imageViewer.hidden = true;
         pdfViewer.hidden = false;
-        pdfFrame.src = fileUrl;
+        const pdfSrc = fileUrl.includes("#") ? fileUrl : `${fileUrl}#toolbar=0&navpanes=0&view=FitH`;
+        pdfFrame.src = pdfSrc;
 
         exportBtn.hidden = false;
         exportPdfBtn.hidden = true;

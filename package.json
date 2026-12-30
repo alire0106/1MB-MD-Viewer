@@ -1,6 +1,6 @@
 {
   "name": "md-viewer",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "author": "Suimoin",
   "description": "极简风格 Markdown / PDF / 图片查看器",
   "main": "main.js",
