@@ -667,6 +667,31 @@ namespace MinimalMDViewer
                     return;
                 }
 
+                if (type == "drop-files")
+                {
+                    var droppedPaths = new List<string>();
+                    if (e.AdditionalObjects != null)
+                    {
+                        foreach (var obj in e.AdditionalObjects)
+                        {
+                            var wvFile = obj as CoreWebView2File;
+                            if (wvFile != null && !string.IsNullOrEmpty(wvFile.Path) && File.Exists(wvFile.Path))
+                            {
+                                droppedPaths.Add(wvFile.Path);
+                            }
+                        }
+                    }
+                    if (droppedPaths.Count > 0)
+                    {
+                        OpenFileFromHost(droppedPaths[0]);
+                        for (int i = 1; i < droppedPaths.Count; i++)
+                        {
+                            _context.OpenFileInSmartWindow(droppedPaths[i]);
+                        }
+                    }
+                    return;
+                }
+
                 if (type == "rpc")
                 {
                     int id = Convert.ToInt32(msg["id"]);
